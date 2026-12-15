@@ -1,0 +1,21 @@
+{
+  "id": "/Study-preview/",
+  "name": "مذاكرة",
+  "short_name": "مذاكرة",
+  "description": "مذاكرة — دفترك بطريقتك: عنوان الدرس، عناوينه الرئيسية والفرعية، خطواتك، وملخصك، مع الرسم جوه الملخص.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/Study-preview/",
+  "scope": "/Study-preview/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#faf6ee",
+  "theme_color": "#f7f2e8",
+  "categories": ["education", "productivity"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
