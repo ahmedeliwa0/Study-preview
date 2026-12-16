@@ -266,6 +266,16 @@ textarea,input{outline:none; border:0; background:transparent}
 .cal-day.blank{background:transparent; pointer-events:none}
 .cal-actions{display:flex; gap:8px; margin-top:12px}
 .cal-actions .btn{flex:1}
+.chip-field{flex:1; min-width:88px; height:34px; padding:0 11px; border-radius:99px; border:1px solid var(--line);
+  background:#fff; font-family:inherit; font-size:.78rem; font-weight:700; color:var(--ink)}
+.chip-field::placeholder{color:#bdb5a6; font-weight:600}
+.les-field{flex:1; min-width:0; display:flex; flex-direction:column; gap:4px}
+.les-field > span{font-size:.68rem; font-weight:800; color:var(--muted); padding-inline-start:12px}
+.les-field .chip-field{width:100%; box-sizing:border-box}
+.lesson-btn{position:relative}
+.lesson-btn.on{color:var(--accent-ink); background:var(--accent-soft)}
+.lesson-btn .lp{position:absolute; bottom:-3px; inset-inline-end:-4px; font-style:normal; font-size:.55rem;
+  font-weight:800; background:var(--accent); color:#fff; border-radius:99px; padding:0 4px; line-height:1.5}
 
 .summary{
   background:var(--card); border:1px solid var(--line); border-radius:var(--r);
@@ -629,6 +639,10 @@ function normalizeLesson(l){
   l.date = l.date || todayISO();
   l.sources = Array.isArray(l.sources) ? l.sources.map(x => ({ id: (x && x.id) || uid(), text: (x && x.text) || '' })) : [];
   l.strokes = Array.isArray(l.strokes) ? l.strokes : [];
+  l.subjectId = typeof l.subjectId === 'string' ? l.subjectId : '';
+  l.subjectName = typeof l.subjectName === 'string' ? l.subjectName : '';
+  l.chapterId = typeof l.chapterId === 'string' ? l.chapterId : '';
+  l.chapterName = typeof l.chapterName === 'string' ? l.chapterName : '';
   l.created = l.created || Date.now();
   l.updated = l.updated || l.created;
 
@@ -710,7 +724,11 @@ function flashSaved(){
   flashSaved._t = setTimeout(() => p.classList.remove('on'), 1100);
 }
 function lessonById(id){ return state.lessons.find(l => l.id === id) || null; }
-function touch(l){ l.updated = Date.now(); }
+function touch(l){
+  l.updated = Date.now();
+  // الدرس والفصل مربوطين: أي تعديل في الدرس بيوصل للفصل على طول
+  if (typeof syncChapterFromLesson === 'function') syncChapterFromLesson(l);
+}
 
 function progressOf(l){
   const total = (l.headings ? l.headings.length : 0) + (l.steps ? l.steps.length : 0);
@@ -1037,7 +1055,24 @@ function renderLesson(app, l){
   dateChip.appendChild(dateInput);
   dateChip.addEventListener('click', () => { try { dateInput.showPicker && dateInput.showPicker(); } catch (e) {} });
   meta.appendChild(dateChip);
+  const subjInp = el('input', { class: 'chip-field', id: 'subjInput', placeholder: 'المادة' });
+  subjInp.value = l.subjectName || '';
+  subjInp.addEventListener('input', () => { l.subjectName = subjInp.value; touch(l); persist(); syncLinkedNames(l); });
+  const chapInp = el('input', { class: 'chip-field', id: 'chapInput', placeholder: 'الفصل' });
+  chapInp.value = l.chapterName || '';
+  chapInp.addEventListener('input', () => { l.chapterName = chapInp.value; touch(l); persist(); syncLinkedNames(l); });
   head.appendChild(meta);
+  // اسم المادة والفصل في سطر لوحدهم عشان يبقى فيه مساحة للكتابة
+  const meta2 = el('div', { class: 'meta-row' });
+  const subjWrap = el('label', { class: 'les-field' });
+  subjWrap.appendChild(el('span', { text: 'المادة' }));
+  subjWrap.appendChild(subjInp);
+  const chapWrap = el('label', { class: 'les-field' });
+  chapWrap.appendChild(el('span', { text: 'الفصل' }));
+  chapWrap.appendChild(chapInp);
+  meta2.appendChild(subjWrap);
+  meta2.appendChild(chapWrap);
+  head.appendChild(meta2);
   paper.appendChild(head);
 
   /* ---- المصادر ---- */
@@ -3513,7 +3548,8 @@ function normalizeChapter(c){
     id: c.id || uid(),
     name: typeof c.name === 'string' ? c.name : '',
     done: !!c.done,
-    date: typeof c.date === 'string' ? c.date : ''
+    date: typeof c.date === 'string' ? c.date : '',
+    lessonId: typeof c.lessonId === 'string' ? c.lessonId : ''
   };
 }
 function normalizeSubject(s){
@@ -3533,6 +3569,49 @@ function subjProgress(s){
   return { done: done, total: total, pct: total ? Math.round(done / total * 100) : 0 };
 }
 function scheduleTouch(){ state.scheduleUpdated = Date.now(); persist(); }
+function subjectById(id){ return state.schedule.filter(s => s.id === id)[0] || null; }
+function chapterLesson(c){ return (c && c.lessonId) ? lessonById(c.lessonId) : null; }
+
+/* اسم المادة/الفصل في الدرس بيتكتب على الفصل في الجدول */
+function syncLinkedNames(l){
+  if (!l) return;
+  const s = l.subjectId ? subjectById(l.subjectId) : null;
+  if (s && l.subjectName && s.name !== l.subjectName){ s.name = l.subjectName; state.scheduleUpdated = Date.now(); }
+  const c = (s && l.chapterId) ? s.chapters.filter(x => x.id === l.chapterId)[0] : null;
+  if (c && l.chapterName && c.name !== l.chapterName){ c.name = l.chapterName; state.scheduleUpdated = Date.now(); }
+}
+
+/* والتقدم: الدرس لما يخلص بيعلّم الفصل خلص */
+function syncChapterFromLesson(l){
+  if (!l || !l.subjectId || !l.chapterId) return;
+  const s = subjectById(l.subjectId);
+  if (!s) return;
+  const c = s.chapters.filter(x => x.id === l.chapterId)[0];
+  if (!c || c.done) return;
+  const p = progressOf(l);
+  if (p.total && p.done === p.total){ c.done = true; state.scheduleUpdated = Date.now(); }
+}
+
+/* فصل من غير درس يفتح درس جديد جاهز بالاسمين، وفصل ليه درس يفتحه */
+function openChapterLesson(s, c, repaint){
+  let l = chapterLesson(c);
+  if (!l){
+    l = normalizeLesson({
+      id: uid(),
+      title: c.name || s.name || 'درس جديد',
+      date: todayISO(),
+      subjectId: s.id, subjectName: s.name || '',
+      chapterId: c.id, chapterName: c.name || '',
+      sources: [], parts: [], headings: [], steps: [], summary: '', audio: [], strokes: [],
+      created: Date.now(), updated: Date.now()
+    });
+    state.lessons.unshift(l);
+    c.lessonId = l.id;
+    scheduleTouch(); persist(true);
+    toast('اتعمل درس للفصل');
+  }
+  go('lesson', l.id);
+}
 
 /* الفصول اللي عليها دور (النهاردة أو فاتت) الأول، وبعدين اللي جاي، وبعدين اللي من غير تاريخ */
 function chaptersInOrder(s){
@@ -3694,6 +3773,14 @@ function chapterRow(s, c, repaint){
   dateBtn.addEventListener('click', () => openDateSheet(c, repaint));
 
   const acts = el('div', { class: 'acts' });
+  const linked = chapterLesson(c);
+  const openBtn = el('button', { class: 'mini lesson-btn' + (linked ? ' on' : ''), 'aria-label': 'درس الفصل', type: 'button' }, ICON.book);
+  if (linked){
+    const lp = progressOf(linked);
+    if (lp.total) openBtn.appendChild(el('i', { class: 'lp', text: lp.pct + '٪' }));
+  }
+  openBtn.addEventListener('click', e => { e.stopPropagation(); openChapterLesson(s, c, repaint); });
+  acts.appendChild(openBtn);
   acts.appendChild(dateBtn);
   if (isLate || isToday) acts.appendChild(el('span', { class: 'due-tag' + (isToday ? ' now' : ''), text: isToday ? 'النهاردة' : 'متأخر' }));
   const del = el('button', { class: 'mini', 'aria-label': 'امسح الفصل' }, ICON.trash);
@@ -3707,6 +3794,11 @@ function chapterRow(s, c, repaint){
   acts.appendChild(del);
 
   row.appendChild(chk); row.appendChild(ta); row.appendChild(acts);
+  // الضغط على الفصل نفسه بيفتح درسه (من غير ما يعطل الكتابة أو الأزرار)
+  row.addEventListener('click', e => {
+    if (e.target.closest('textarea,button,input')) return;
+    openChapterLesson(s, c, repaint);
+  });
   requestAnimationFrame(() => autosize(ta));
   return row;
 }
