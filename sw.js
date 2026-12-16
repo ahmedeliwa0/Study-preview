@@ -1,5 +1,5 @@
 /* مذاكرة — service worker: يخلي التطبيق يفتح أوفلاين بعد أول زيارة */
-const CACHE = 'mzakra-1.4-v1';
+const CACHE = 'mzakra-1.5-v1';
 const START = '/Study-preview/';
 const PRECACHE = [
   START,
